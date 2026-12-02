@@ -15,9 +15,11 @@ reachable() { pg_isready -h 127.0.0.1 -p "$1" >/dev/null 2>&1; }
 
 # --- 1) 外部数据库 ---
 if [ -n "${SF_DB_URL:-}" ]; then
-  say "using SF_DB_URL=$SF_DB_URL"
-  pg_isready -d "$SF_DB_URL" >/dev/null 2>&1 || fail "SF_DB_URL is set but the server is not reachable"
-  say "reachable"
+  say "using the configured PostgreSQL URL"
+  if command -v pg_isready >/dev/null 2>&1; then
+    PG_URL="${SF_DB_URL#jdbc:}"
+    pg_isready -d "${PG_URL%%\?*}" >/dev/null 2>&1 || fail "SF_DB_URL is set but the server is not reachable"
+  fi
   exit 0
 fi
 
@@ -25,27 +27,36 @@ fi
 if [ -f .env ]; then
   # shellcheck disable=SC1091
   set -a; . ./.env; set +a
-  PORT_FROM_ENV="${SF_DB_URL##*:}"; PORT_FROM_ENV="${PORT_FROM_ENV%%/*}"
-  if reachable "$PORT_FROM_ENV"; then
-    say "already up on port $PORT_FROM_ENV"
+  PG_URL="${SF_DB_URL:-}"
+  PG_URL="${PG_URL#jdbc:}"
+  if [ -n "$PG_URL" ] && pg_isready -d "${PG_URL%%\?*}" >/dev/null 2>&1; then
+    say "the PostgreSQL URL in .env is already reachable"
     exit 0
   fi
 fi
 
 # --- 3) Docker ---
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  DB_PORT="${SF_DB_PORT:-5433}"
+  DB_NAME="${SF_DB_NAME:-socketfinder}"
+  DB_USER="${SF_DB_USER:-socketfinder}"
+  DB_PASSWORD="${SF_DB_PASSWORD:-socketfinder}"
   say "starting postgres in docker"
-  docker compose up -d db >/dev/null
-  for _ in $(seq 1 60); do
-    docker compose exec -T db pg_isready -U socketfinder -d socketfinder >/dev/null 2>&1 && break
-    sleep 1
-  done
-  cat > .env <<'ENV'
-SF_DB_URL=jdbc:postgresql://localhost:5433/socketfinder
-SF_DB_USER=socketfinder
-SF_DB_PASSWORD=socketfinder
+  docker compose -f docker-compose.yml -f - up -d --wait db <<COMPOSE
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_PORT}:5432"
+COMPOSE
+  umask 077
+  cat > .env <<ENV
+SF_DB_URL=jdbc:postgresql://127.0.0.1:$DB_PORT/$DB_NAME
+SF_DB_PORT=$DB_PORT
+SF_DB_NAME=$DB_NAME
+SF_DB_USER=$DB_USER
+SF_DB_PASSWORD=$DB_PASSWORD
 ENV
-  say "postgres is up on localhost:5433 (user socketfinder)"
+  say "postgres is up on 127.0.0.1:$DB_PORT"
   exit 0
 fi
 
@@ -89,6 +100,7 @@ psql -h 127.0.0.1 -p "$PORT" -d postgres -tAc "select 1 from pg_database where d
 
 cat > .env <<ENV
 SF_DB_URL=jdbc:postgresql://localhost:$PORT/socketfinder
+SF_DB_PORT=$PORT
 SF_DB_USER=$DBUSER
 SF_DB_PASSWORD=
 ENV

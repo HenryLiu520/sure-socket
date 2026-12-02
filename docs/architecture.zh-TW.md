@@ -102,4 +102,4 @@ socket-finder/
 
 ---
 
-← [README](../README.md) · 下一頁：[畫面](screens.md)
+← [README](../README.zh-TW.md) · 下一頁：[畫面](screens.zh-TW.md)

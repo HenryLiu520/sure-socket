@@ -21,15 +21,16 @@ class RulesTest {
 
     @Test
     void aCheckOlderThanThirtyDaysIsStale() {
-        assertTrue(Rules.isStale(now.minusDays(31), now, 30));
-        assertFalse(Rules.isStale(now.minusDays(29), now, 30));
+        assertTrue(Rules.isStale(now.minusDays(30).minusSeconds(1), now, 30));
+        assertFalse(Rules.isStale(now.minusDays(30), now, 30));
         assertFalse(Rules.isStale(null, now, 30));   // never checked is unknown, not stale
     }
 
     @Test
     void oneReportPerAccountPerWindow() {
         assertTrue(Rules.alreadyReported(now.minusHours(2), now, 24));
-        assertFalse(Rules.alreadyReported(now.minusHours(25), now, 24));
+        assertTrue(Rules.alreadyReported(now.minusHours(24).plusSeconds(1), now, 24));
+        assertFalse(Rules.alreadyReported(now.minusHours(24), now, 24));
         assertFalse(Rules.alreadyReported(null, now, 24));
     }
 
@@ -53,7 +54,7 @@ class RulesTest {
     }
 
     @Test
-    void theScoreIsAnErrorRateWithAPrior() {
+    void theScoreIsAConfirmationRateWithAPrior() {
         // three right, one wrong: (3 + 2.5) / (4 + 5)
         assertEquals(5.5 / 9.0, Rules.score(3, 1), 1e-9);
         assertTrue(Rules.score(20, 0) > Rules.score(3, 1));

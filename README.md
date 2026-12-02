@@ -12,7 +12,7 @@
 
 ## What it is
 
-Sure Socket answers one question at the moment it matters: can I charge my laptop at this desk? Pick a building, then a room; sockets are coloured by their last known state.
+Sure Socket helps HKU students choose a desk where they can charge. Open a building and room to see each socket’s last known state and the date of its last check.
 
 The unit is the socket, not the room: a mostly-fine room is no use when the free desk is dead. Each socket carries its own code (`CPD-LG01-0001`: building, room, sequence, never reused) and history.
 
@@ -20,13 +20,13 @@ The unit is the socket, not the room: a mostly-fine room is no use when the free
 
 ## The loop
 
-Nothing is sensed and nothing is kept by hand: each step rewards the next person.
+Students report what they see at the desk, and maintenance staff close repairs.
 
-1. A student opens a room and sees each socket's last check.
-2. A dead one is reported in three taps from the room: what is wrong, no photo, no free text.
-3. A second student agrees, and only then does the state change.
-4. Staff take the queue oldest first and mark each socket repaired.
-5. The next student sees the repair and its date, and checks again.
+1. Open a room to see its sample sockets and check dates.
+2. Report works, loose or no power. The report is saved immediately.
+3. The socket changes state when the recent evidence clears both checks below.
+4. Maintenance staff work the queue, oldest check first, and mark a fault repaired.
+5. The next student sees the repair date and can report a later check.
 
 ![The loop: check, report, confirm, repair, check again](docs/diagrams/loop-en.png)
 
@@ -34,7 +34,7 @@ Nothing is sensed and nothing is kept by hand: each step rewards the next person
 
 ## Screens
 
-One build, two roles: students see *Find a socket* and *Report a fault*, the estates office sees the repair queue. A wrong role does not hide a button; the API refuses.
+One Vue app serves both roles. Students find sockets and file reports. Maintenance staff work the repair queue. The API checks the role required for each write.
 
 | A room, laptop | Reporting, phone |
 |---|---|
@@ -46,11 +46,11 @@ One build, two roles: students see *Find a socket* and *Report a fault*, the est
 
 Rules are few, enforced server-side; staff alone may close a repair.
 
-- A state needs 1.6 from the three heaviest accounts in 72 hours, and a 1.5× lead.
-- Accounts weigh 0.5 to 1.5, so two fresh accounts can flip a socket and one cannot.
-- One report per socket per day and ten per account per day, both answering HTTP 429.
+- For each state, add the three highest weights from each account’s latest unresolved report in the past 72 hours. A state wins with a total of at least 1.6 and at least 1.5 times the runner-up’s total.
+- A new account weighs 1.0. Two agreeing new accounts can change the state when there is no competing evidence.
+- The API returns HTTP 429 for a second report by the same account on the same socket within 24 hours or after ten reports in one day.
 
-Known limits: checks older than 30 days go stale, tokens live in memory, login has no rate limit.
+The app flags checks older than 30 days. Sessions expire after eight hours or on restart. Demo sign-in has no rate limit.
 
 → [The rules, the numbers and the known limits](docs/trust.md)
 
@@ -59,11 +59,12 @@ Known limits: checks older than 30 days go stale, tokens live in memory, login h
 Postgres 17, the API and the Vue build start together, schema migrated, accounts seeded.
 
 ```bash
-docker compose up --build    # Postgres 17, the API, the Vue build, seeded accounts
-open http://localhost:8080   # the room picker
-docker compose down -v
+docker compose up --build -d
+docker compose ps
 docker compose logs -f backend
 ```
+
+Open [the demo](http://localhost:8080) in your browser. The phone layout is at [/m](http://localhost:8080/m).
 
 Password `demo1234` for `student1@connect.hku.hk` and `student2@connect.hku.hk` (the pair clears 1.6) and for `estates@hku.hk`.
 
@@ -91,6 +92,10 @@ Password `demo1234` for `student1@connect.hku.hk` and `student2@connect.hku.hk` 
 | [Deployment](docs/deployment.md) | Docker, environment variables, backup, reset, failures | 6 min |
 
 Chinese versions: [technical](docs/technical.zh-CN.md) · [technical, 繁](docs/technical.zh-TW.md) · [deployment](docs/deployment.zh-CN.md) · [deployment, 繁](docs/deployment.zh-TW.md).
+
+## Course presentation
+
+The final presentation covers the browser, Spring Boot and PostgreSQL architecture, socket reporting, maintenance, and reputation. It also proposes QR entry and vouchers. This build supports map or code entry and profile badges. The prototype uses a synthetic campus catalogue.
 
 ---
 

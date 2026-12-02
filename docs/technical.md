@@ -7,9 +7,9 @@ How this repository is put together, and why the rules are the rules.
 
 ## 1. What this build is
 
-Iteration 1 of Sure Socket: one socket, end to end. A student opens a room, reports a dead socket,
-and the state changes only when a second student agrees. Maintenance sees the result in a queue and
-closes it after a repair.
+Sure Socket is the CCST9003 Group R21 course prototype. Students check sockets and report what they find. Maintenance staff use the same records to close repairs.
+
+The final presentation covers the browser, Spring Boot and PostgreSQL architecture, socket reporting, maintenance, and reputation. It also proposes QR entry and vouchers. This build supports map or code entry and profile badges. The prototype uses a synthetic campus catalogue.
 
 ## 2. Layers
 
@@ -113,10 +113,12 @@ erDiagram
 
 ## 4. Rules
 
+Only the latest unresolved report from each account counts toward a state. The three highest weights are summed over 72 hours.
+
 | Rule | Where it lives | Behaviour |
 |---|---|---|
 | Weighted evidence to flip | `SocketService.report` | Sum the weights of the three heaviest accounts behind each state over 72 hours; a state wins at ≥ 1.6 and ≥ 1.5× its rival |
-| Score from settled reports | `Rules.score`, `SocketService.settle` | `(confirmed + 2.5) / (settled + 5)`, weight `0.5 + score`; a repair confirms or refutes every report in the window |
+| Score from settled reports | `Rules.score`, `SocketService.settle` | `(confirmed + 2.5) / (settled + 5)`, weight `0.5 + score`; a repair settles every unresolved report in the window and changes the score only for reports naming a fault |
 | One report per socket per day | `SocketService.report` | Same account, same socket, second attempt returns HTTP 429 |
 | Ten reports per day | `SocketService.report` | Same account, eleventh socket of the day returns HTTP 429 `DAILY_CAP` |
 | Old checks look old | `Rules.isStale` | More than 30 days since the last check is flagged, never silently trusted |
@@ -134,12 +136,12 @@ sequenceDiagram
     participant API
     participant DB as PostgreSQL
     participant S as Staff
-    A->>API: POST /api/sockets/12/report {BROKEN}
+    A->>API: POST /api/sockets/12/report {"state":"NO_POWER"}
     API->>DB: insert report
     API-->>A: saved, one more report needed
-    B->>API: POST /api/sockets/12/report {BROKEN}
-    API->>DB: sum weights behind each state in 72h
-    API->>DB: update socket to BROKEN
+    B->>API: POST /api/sockets/12/report {"state":"NO_POWER"}
+    API->>DB: sum the latest unresolved report weights for each state in 72 hours
+    API->>DB: set the socket to NO_POWER
     API-->>B: flipped
     S->>API: GET /api/maintenance/queue
     S->>API: POST /api/sockets/12/repair {note}
@@ -157,7 +159,7 @@ sequenceDiagram
 | GET | `/api/rooms/{id}` | any | seats and sockets |
 | POST | `/api/sockets/{id}/report` | student | body `{"state":"LOOSE"}` (`WORKING`, `LOOSE`, `NO_POWER`) |
 | POST | `/api/sockets/{id}/repair` | maintenance | body `{"note":"..."}` |
-| GET | `/api/maintenance/queue` | maintenance | broken sockets, oldest first |
+| GET | `/api/maintenance/queue` | maintenance | time since the most recent check |
 
 The floor plan is drawn in the browser from the room's seats: three desks a row, each socket a chip
 showing the last four digits of its `code`. The seats carry `x` and `y`, and a real drawing will use
@@ -179,7 +181,6 @@ them; this build does not, because the seed coordinates are a single row per roo
 - Tokens are kept in memory, so a restart signs everyone out.
 - Accounts are seeded, and nothing proves the account belongs to a HKU student.
 - Login has no rate limit.
-- The rooms and sockets are hand-typed sample data for one floor.
 - Photo evidence, notifications, offline mode and push are not built.
 - Badges are implemented (1/5/10/25 confirmed reports, shown on `/me`); vouchers are not issued by any code.
 - A socket can be reported by many accounts; the evidence sum stops at the three heaviest, so a crowd beyond that adds nothing.

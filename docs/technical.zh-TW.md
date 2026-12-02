@@ -7,7 +7,9 @@
 
 ## 一、這一版是什麼
 
-Sure Socket 的迭代 1：一個插座，從查到報走完一圈。學生打開房間、報一個壞插座，狀態只有在第二個學生也報同樣的結果時才改變；維護人員在隊列裡看到它，修完之後結案。
+Sure Socket 是 CCST9003 R21 組的課程原型。學生查詢並回報插座狀態，維護人員透過同一份紀錄處理維修。
+
+最終示範涵蓋網頁、Spring Boot、PostgreSQL、插座回報、維修及信譽規則，也提出 QR 碼入口和優惠券。這一版可透過位置圖或編號查找，並在個人頁顯示徽章。校園房間和插座資料用於示範。
 
 ## 二、分層
 
@@ -111,6 +113,8 @@ erDiagram
 
 ## 四、規則
 
+每個帳號只有最近一筆尚未結算的回報可列入證據。系統彙總最近 72 小時內權重最高的三人。
+
 | 規則 | 寫在哪 | 行為 |
 |---|---|---|
 | 加權證據才翻轉 | `SocketService.report` | 72 小時內每個帳號最後一條上報，按信譽權重取最重三個求和：≥ 1.6 且領先 1.5 倍 |
@@ -130,12 +134,12 @@ sequenceDiagram
     participant API
     participant DB as PostgreSQL
     participant S as 維護人員
-    A->>API: POST /api/sockets/12/report {BROKEN}
+    A->>API: POST /api/sockets/12/report {"state":"NO_POWER"}
     API->>DB: 寫入一條上報
     API-->>A: 已儲存，還差一條
-    B->>API: POST /api/sockets/12/report {BROKEN}
-    API->>DB: 統計 24 小時內不同帳號數
-    API->>DB: 把插座改成 BROKEN
+    B->>API: POST /api/sockets/12/report {"state":"NO_POWER"}
+    API->>DB: 按狀態彙總 72 小時內最新的未結算回報權重
+    API->>DB: 把插座更新為 NO_POWER
     API-->>B: 狀態已翻轉
     S->>API: GET /api/maintenance/queue
     S->>API: POST /api/sockets/12/repair {備註}
@@ -153,7 +157,7 @@ sequenceDiagram
 | GET | `/api/rooms/{id}` | 所有人 | 座位與插座 |
 | POST | `/api/sockets/{id}/report` | 學生 | 請求體 `{"state":"LOOSE"}`（`WORKING`、`LOOSE`、`NO_POWER`） |
 | POST | `/api/sockets/{id}/repair` | 維護人員 | 請求體 `{"note":"..."}` |
-| GET | `/api/maintenance/queue` | 維護人員 | 壞掉的插座，最久的排前 |
+| GET | `/api/maintenance/queue` | 維護人員 | 距上次檢查的時間 |
 
 平面圖是瀏覽器用房間的座位資料畫的：一行三張桌子，每支插座一個小塊，寫 `code` 的後四位。
 座位上有 `x`、`y`，真實圖紙會用它們；這一版沒有用，因為種子座標每間房只是一行。
@@ -174,7 +178,6 @@ sequenceDiagram
 - token 存在記憶體裡，重啟就要重新登入。
 - 帳號是預置的，沒有任何東西能證明這個帳號是港大學生。
 - 登入介面沒有頻率限制。
-- 房間和插座是一層樓的手工樣本資料。
 - 照片、通知、離線模式、平面圖都還沒做。
 
 ## 九、接下來往哪走

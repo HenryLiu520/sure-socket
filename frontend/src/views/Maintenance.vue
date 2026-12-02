@@ -23,9 +23,9 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column :label="t('maint.colBrokenFor')" width="106">
+        <el-table-column :label="t('maint.colCheckAge')" width="106">
           <template #default="{ row }">
-            <b :class="{ old: row.daysBroken >= 7 }">{{ t('maint.day', { n: row.daysBroken }, row.daysBroken) }}</b>
+            <b :class="{ old: row.daysBroken >= 7 }">{{ row.daysBroken == null ? '—' : t('maint.day', { n: row.daysBroken }, row.daysBroken) }}</b>
           </template>
         </el-table-column>
         <el-table-column :label="t('maint.colReportedBy')" width="106">

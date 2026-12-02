@@ -68,8 +68,9 @@ The database lives in the named volume `socketfinder-data`.
 # backup
 docker compose exec -T db pg_dump -U socketfinder socketfinder > backup.sql
 
-# restore into a running stack
-cat backup.sql | docker compose exec -T db psql -U socketfinder -d socketfinder
+# restore into a separate database to verify the backup
+docker compose exec -T db createdb -U socketfinder socketfinder_restore
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U socketfinder -d socketfinder_restore < backup.sql
 
 # start over, deleting everything
 docker compose down -v
@@ -105,7 +106,7 @@ There is no Actuator endpoint. Health is `GET /api/buildings` returning 200.
 
 `scripts/setup-db.sh` uses an existing server if `SF_DB_URL` is set, Docker if it is available, and otherwise creates its own PostgreSQL cluster under `db/pgdata`.
 
-For a plain server without Docker: build the jar with `mvn -DskipTests package`, run `java -jar backend/target/socket-finder-0.1.0.jar` under systemd, serve `frontend/dist` with any web server, and point nginx's `/api` at the jar's port.
+For a plain server without Docker: build the jar with `mvn -f backend/pom.xml -DskipTests package`, run `java -jar backend/target/socket-finder-0.1.0.jar` under systemd, serve `frontend/dist` with any web server, and point nginx's `/api` at the jar's port.
 
 ## Before this faces real users
 

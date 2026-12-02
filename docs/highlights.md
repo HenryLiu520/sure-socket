@@ -28,8 +28,7 @@ about, so it has to be the same thing everywhere.
 1. **Find.** Pick a building, pick a room, and see every socket coloured by its last known state, with the
    date of the last check beside it. The plan of the room puts the colours on the desks they belong to, so
    you can look at the desk rather than at a list.
-2. **Report.** Four choices — building, room, socket number, what is wrong — and from an open room it is three
-   taps. The socket changes colour on the spot, so you can see your report land.
+2. **Report.** Start at a socket on the room plan, or choose a building, room, socket and observed state in the report form. Each report is saved immediately. The colour changes when the evidence supports a different state.
 3. **Repair.** Staff get one queue, ordered by the oldest check first, with the number of accounts behind each
    row. Closing a repair stamps the time, the room shows the new state, and the next student reads it.
 

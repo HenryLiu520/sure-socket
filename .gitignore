@@ -10,7 +10,7 @@ uploads/
 *.log
 
 # local database cluster and env (created by scripts/setup-db.sh)
-db/
+/db/
 .env
 
 # editor / OS

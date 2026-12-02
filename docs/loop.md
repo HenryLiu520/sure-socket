@@ -7,16 +7,11 @@ the loop only turns because each step gives the next person a reason to take it.
 
 ## The five steps
 
-1. **A student looks.** They open a room and read the state and the date of the last check for each socket.
-   What they get: a decision about where to sit. What it costs them: nothing.
-2. **A student reports.** From an open room, three taps: the socket, and what is wrong with it. What they get:
-   the socket changes colour immediately, and the record now includes them.
-3. **Another student confirms.** Independent evidence is what turns one opinion into a fact. What the second
-   student gets: a socket that is now correctly marked for the next person, including themselves.
-4. **Staff repair and close.** The queue is ordered by the oldest check first, with the number of accounts
-   behind each row, so the worst socket is always at the top. Closing stamps the time.
-5. **The next student reads it.** The repair and its date are on the socket. They either trust it or check
-   again — and that check is step one of the next turn.
+1. **Check the room.** See the recorded state and date of each socket’s last check.
+2. **File a report.** Report works, loose or no power. The app saves the report and updates the check time.
+3. **Compare the evidence.** A different state takes effect when the reports meet both evidence requirements.
+4. **Close a repair.** The queue shows the oldest check first and the number of accounts that recently reported the fault. The repair records who closed it and when.
+5. **Check again.** New reports can change the repaired state when enough fresh evidence accumulates.
 
 ![Step one: the room list](diagrams/loop-demo-1.png)
 
@@ -28,7 +23,7 @@ the loop only turns because each step gives the next person a reason to take it.
 | Works | Confirmed working by evidence | Weighted evidence for "loose" or "no power" clearing the threshold |
 | Loose | The plug makes contact but wobbles — the common fault | Evidence for "works" or "no power", or a repair |
 | No power | Nothing comes out of it | Evidence for "works" or "loose", or a repair |
-| Repaired | Staff closed a repair and stamped the time | The next report, when somebody checks again |
+| Repaired | Staff closed a repair and stamped the time | Sufficient fresh evidence changes the state |
 
 Nothing moves on a single voice. A state needs **1.6** of weighted evidence behind it, from the three heaviest
 accounts in the last **72 hours**, and it must lead any rival state by **1.5×**. Two fresh accounts weigh

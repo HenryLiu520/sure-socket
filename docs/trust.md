@@ -11,7 +11,7 @@
 
 ## The evidence rule
 
-A report is not a vote, it is a weight. Every account carries a weight between 0.5 and 1.5, computed from how its past reports were settled. To decide what a socket's state is, the API reads every report filed on that socket in the last 72 hours, keeps only each account's most recent one, groups those reports by the state they claim, and sums the three heaviest weights in each group. A state takes over when its sum reaches 1.6 **and** is at least 1.5× the sum of the runner-up. If neither test passes, the socket keeps the state it had; the report is still stored, and still counts in the next window.
+The API considers unresolved reports created in the last 72 hours. It keeps each account’s latest report on the socket, groups the reports by state and adds the three highest weights in each group. A state wins with at least 1.6 total weight and at least 1.5 times the runner-up’s weight. If no state meets both conditions, the socket keeps its existing state and the report stays on record.
 
 The arithmetic does the governing. The ceiling of any single weight is 1.5, below 1.6, so one account can never flip a socket alone however good its record. Two accounts at the neutral weight of 1.0 sum to 2.0 — over the threshold, with a 2.0-to-0 lead. A disputed socket, say 2.0 claimed one way and 1.5 the other, fails the 1.5× test and keeps its old state until somebody else speaks.
 
@@ -31,9 +31,9 @@ A report that changes nothing answers with the distance travelled: "Report saved
 
 ## How a score moves
 
-The score is an error rate with a prior, not a count: `(confirmed + 2.5) / (confirmed + refuted + 5)`, the prior behind it being Beta(2.5, 2.5). A new account sits at 0.5 and weighs 1.0; an account whose settled reports were all right approaches a weight of 1.5; one that is always wrong drifts toward 0.5. `GET /api/auth/me` returns score, weight and both counters.
+The score estimates how often a repair confirms an account’s fault reports. It is `(confirmed + 2.5) / (confirmed + refuted + 5)`, with a Beta(2.5, 2.5) prior. A new account has score 0.5 and weight 1.0. `GET /api/auth/me` returns score, weight and both counters.
 
-A settled report also leaves the evidence pool, so the reports a repair has already judged stop voting and cannot be settled a second time. Exactly one event moves those counters: a repair. Maintenance marks a socket repaired, and the API writes a repair row with the staff account, the time and an optional note, sets the socket to repaired, stamps the check time, then settles every report in the 72-hour window — reports that named the state the socket was in are counted confirmed, the rest refuted. Nothing else touches the counters: not filing a report, not a state flip, not signing in. A repair on a socket that is not loose, no power or broken settles nothing, so marking a working socket repaired hands out no credit.
+When staff close a recorded fault, all unresolved reports on the socket from the preceding 72 hours leave the evidence pool. A matching fault report earns a confirmation, and a different fault earns a refutation. A report that the socket worked leaves both counters unchanged. The repair, socket state and scores commit together. Retrying an already-repaired socket returns the existing result.
 
 ## The two rate limits
 

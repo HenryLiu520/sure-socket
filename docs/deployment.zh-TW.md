@@ -68,8 +68,9 @@ services:
 # 備份
 docker compose exec -T db pg_dump -U socketfinder socketfinder > backup.sql
 
-# 還原到正在跑的棧
-cat backup.sql | docker compose exec -T db psql -U socketfinder -d socketfinder
+# 還原至獨立資料庫以驗證備份
+docker compose exec -T db createdb -U socketfinder socketfinder_restore
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U socketfinder -d socketfinder_restore < backup.sql
 
 # 全部重來
 docker compose down -v
@@ -105,7 +106,7 @@ docker compose logs -f backend       # Spring Boot 輸出、遷移、錯誤
 
 `scripts/setup-db.sh` 的規則：設了 `SF_DB_URL` 用現成服務；有 Docker 用 Docker；都沒有的話在 `db/pgdata` 裡建自己的叢集。
 
-純伺服器、沒有 Docker 的話：`mvn -DskipTests package` 打包，用 systemd 跑 `java -jar backend/target/socket-finder-0.1.0.jar`，`frontend/dist` 交給任意靜態伺服器，再把 nginx 的 `/api` 指到 jar 的埠號。
+純伺服器、沒有 Docker 的話：`mvn -f backend/pom.xml -DskipTests package` 打包，用 systemd 跑 `java -jar backend/target/socket-finder-0.1.0.jar`，`frontend/dist` 交給任意靜態伺服器，再把 nginx 的 `/api` 指到 jar 的埠號。
 
 ## 面向真實使用者之前
 

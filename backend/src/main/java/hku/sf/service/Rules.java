@@ -4,6 +4,9 @@ import hku.sf.domain.SocketState;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 
 /** Pure functions for the three rules in the plan. Kept separate so they can be tested without a database. */
 public final class Rules {
@@ -18,7 +21,7 @@ public final class Rules {
     /** A check older than the window is shown as old, never silently trusted. */
     public static boolean isStale(LocalDateTime lastChecked, LocalDateTime now, int staleDays) {
         if (lastChecked == null) return false;
-        return Duration.between(lastChecked, now).toDays() > staleDays;
+        return lastChecked.isBefore(now.minusDays(staleDays));
     }
 
     public static Long daysSince(LocalDateTime lastChecked, LocalDateTime now) {
@@ -36,8 +39,7 @@ public final class Rules {
     }
 
     /**
-     * Reputation is an error rate with a prior, not a count: a new account sits at 0.5,
-     * and only settled reports move it. Beta(2.5, 2.5) is the prior behind the formula.
+     * The score estimates the share of reports confirmed by a repair, with a Beta(2.5, 2.5) prior.
      */
     public static double score(int confirmed, int refuted) {
         return (confirmed + 2.5) / (confirmed + refuted + 5.0);
@@ -53,30 +55,30 @@ public final class Rules {
     public static final double DOMINANCE = 1.5;
     public static final int TOP_ACCOUNTS = 3;
 
+    static double evidenceWeight(List<Double> weights) {
+        return weights.stream()
+                .sorted(Comparator.reverseOrder())
+                .limit(TOP_ACCOUNTS)
+                .mapToDouble(Double::doubleValue)
+                .sum();
+    }
+
     /**
      * Sum the heaviest weights behind each candidate state, then pick a winner: it must
      * clear the threshold and lead every rival by half again. Because the ceiling is 1.5,
      * no single account can ever win alone, however good its record.
      */
-    public static SocketState winningState(java.util.Map<SocketState, java.util.List<Double>> byState) {
-        java.util.Map<SocketState, Double> sums = new java.util.EnumMap<>(SocketState.class);
-        for (var e : byState.entrySet()) {
-            double sum = e.getValue().stream()
-                    .sorted(java.util.Comparator.reverseOrder())
-                    .limit(TOP_ACCOUNTS)
-                    .mapToDouble(Double::doubleValue)
-                    .sum();
-            sums.put(e.getKey(), sum);
-        }
+    public static SocketState winningState(Map<SocketState, List<Double>> byState) {
         SocketState best = null;
         double bestSum = 0, second = 0;
-        for (var e : sums.entrySet()) {
-            if (e.getValue() > bestSum) {
+        for (var e : byState.entrySet()) {
+            double sum = evidenceWeight(e.getValue());
+            if (sum > bestSum) {
                 second = bestSum;
-                bestSum = e.getValue();
+                bestSum = sum;
                 best = e.getKey();
-            } else if (e.getValue() > second) {
-                second = e.getValue();
+            } else if (sum > second) {
+                second = sum;
             }
         }
         if (best == null || bestSum < EVIDENCE_THRESHOLD) return null;
@@ -90,7 +92,7 @@ public final class Rules {
     /**
      * A repair judges the reports that named the fault it fixed. A report of "works" is not
      * punished by a later fault, because the socket may simply have broken after it was
-     * checked; it stays unsettled rather than becoming a black mark.
+     * checked; it leaves the active evidence without changing the reporter's score.
      */
     public static Settlement settlementFor(SocketState reported, SocketState closed) {
         if (reported == closed) return Settlement.CONFIRM;
@@ -104,7 +106,6 @@ public final class Rules {
 
     /** One report per account per socket per window. */
     public static boolean alreadyReported(LocalDateTime lastReportAt, LocalDateTime now, int windowHours) {
-        if (lastReportAt == null) return false;
-        return Duration.between(lastReportAt, now).toHours() < windowHours;
+        return lastReportAt != null && lastReportAt.isAfter(now.minusHours(windowHours));
     }
 }

@@ -1,86 +1,117 @@
 #!/usr/bin/env python3
-"""End-to-end check of iteration 1 against the running API (real HTTP, no mocks)."""
+"""Exercise the report-to-repair flow on a disposable, seeded database."""
+
+from concurrent.futures import ThreadPoolExecutor
 import json
-import urllib.request
+import os
+from threading import Barrier
 import urllib.error
+import urllib.request
 
-BASE = "http://127.0.0.1:8081/api"
+BASE = os.environ.get("SF_API_URL", "http://127.0.0.1:8081/api").rstrip("/")
 
 
-def call(method, path, body=None, token=None):
+def call(method, path, body=None, token=None, *, expected=200):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(BASE + path, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", "Bearer " + token)
     try:
-        with urllib.request.urlopen(req, timeout=5) as r:
-            return r.status, json.loads(r.read().decode() or "null")
-    except urllib.error.HTTPError as e:
-        return e.code, json.loads(e.read().decode() or "null")
+        with urllib.request.urlopen(req, timeout=10) as response:
+            status, result = response.status, json.load(response)
+    except urllib.error.HTTPError as error:
+        status, result = error.code, json.load(error)
+    allowed = expected if isinstance(expected, tuple) else (expected,)
+    assert status in allowed, (method, path, status, result)
+    return result
 
 
-def login(email):
-    code, body = call("POST", "/auth/login", {"email": email, "password": "demo1234"})
-    assert code == 200, (code, body)
-    return body["token"], body["displayName"], body["role"]
+def login(email, role):
+    user = call("POST", "/auth/login", {"email": email, "password": "demo1234"})
+    assert user["role"] == role, user
+    return user["token"]
 
 
-print("1. 登录")
-t1, n1, r1 = login("student1@connect.hku.hk")
-t2, n2, r2 = login("student2@connect.hku.hk")
-t3, n3, r3 = login("estates@hku.hk")
-print(f"   {n1} ({r1}) / {n2} ({r2}) / {n3} ({r3})")
+def concurrent(fn, tokens):
+    ready = Barrier(len(tokens))
 
-print("2. 楼 → 层 → 房间")
-code, buildings = call("GET", "/buildings")
-floor = buildings[0]["floors"][0]["id"]
-code, rooms = call("GET", f"/floors/{floor}/rooms")
-print(f"   {buildings[0]['name']} L{floor}: " + ", ".join(f"{x['code']}({x['sockets']} 插座)" for x in rooms))
+    def run(token):
+        ready.wait(timeout=10)
+        return fn(token)
 
-print("3. 打开第一间房")
-room_id = rooms[0]["id"]
-code, room = call("GET", f"/rooms/{room_id}", token=t1)
-first_socket = room["seats"][0]["sockets"][0]
-print(f"   {room['code']} {room['name']}: {len(room['seats'])} 个座位, 第一个插座 state={first_socket['state']}")
+    with ThreadPoolExecutor(max_workers=len(tokens)) as pool:
+        return list(pool.map(run, tokens))
 
-print("4. 学生 A 报「没电」（应只保存，不翻转）")
-code, res = call("POST", f"/sockets/{first_socket['id']}/report", {"state": "NO_POWER"}, t1)
-print(f"   HTTP {code}: flipped={res['flipped']}, state={res['socket']['state']}, msg={res['message']}")
 
-print("5. 同一人再报（应被 24h 限频挡住）")
-code, res = call("POST", f"/sockets/{first_socket['id']}/report", {"state": "NO_POWER"}, t1)
-print(f"   HTTP {code}: {res}")
+def main():
+    student_a = login("student1@connect.hku.hk", "STUDENT")
+    student_b = login("student2@connect.hku.hk", "STUDENT")
+    staff = login("estates@hku.hk", "MAINTENANCE")
+    students = (student_a, student_b)
+    before = {token: call("GET", "/auth/me", token=token) for token in students}
 
-print("6. 学生 B 也报「没电」（第二个独立账户 → 应翻转）")
-code, res = call("POST", f"/sockets/{first_socket['id']}/report", {"state": "NO_POWER"}, t2)
-print(f"   HTTP {code}: flipped={res['flipped']}, state={res['socket']['state']}, msg={res['message']}")
+    buildings = call("GET", "/buildings")
+    assert len(buildings) == 4, buildings
+    campus = next(building for building in buildings if building["code"] == "CW")
+    rooms = call("GET", f"/buildings/{campus['id']}/rooms")
+    room_id = next(room["id"] for room in rooms if room["code"] == "L1-A")
+    room_path = f"/rooms/{room_id}"
+    room = call("GET", room_path)
+    untouched = [
+        socket for seat in room["seats"] for socket in seat["sockets"]
+        if socket["state"] == "UNKNOWN" and socket["lastReportAt"] is None
+    ]
+    assert len(untouched) >= 2, "Use a freshly seeded demo/test database"
+    socket_id, duplicate_id = (socket["id"] for socket in untouched[:2])
+    report_path = f"/sockets/{socket_id}/report"
+    repair_path = f"/sockets/{socket_id}/repair"
+    fault = {"state": "NO_POWER"}
 
-print("7. 维护端队列（应看到刚报坏的插座）")
-code, queue = call("GET", "/maintenance/queue", token=t3)
-print(f"   队列 {len(queue)} 条: " + ", ".join(f"{q['roomCode']}/{q['seat']} 坏 {q['daysBroken']} 天" for q in queue))
+    assert call("GET", "/maintenance/queue", token=student_a, expected=403)["code"] == "FORBIDDEN"
+    assert call("POST", report_path, fault, expected=401)["code"] == "UNAUTHORISED"
+    assert call("POST", report_path, {"state": "BROKEN"}, student_a, expected=400)["code"] == "BAD_STATE"
 
-print("8. 学生调维护接口（应 403）")
-code, res = call("GET", "/maintenance/queue", token=t1)
-print(f"   HTTP {code}: {res}")
+    competing = concurrent(lambda token: call("POST", report_path, fault, token), students)
+    saved, flipped = sorted(competing, key=lambda result: result["flipped"])
+    assert not saved["flipped"] and saved["socket"]["state"] == "UNKNOWN", saved
+    assert flipped["flipped"] and flipped["socket"]["state"] == "NO_POWER", flipped
+    assert flipped["socket"]["lastReportAt"], flipped
+    for token in students:
+        assert call("POST", report_path, fault, token, expected=429)["code"] == "TOO_SOON"
 
-print("9. 维护端标已修")
-code, fixed = call("POST", f"/sockets/{first_socket['id']}/repair", {"note": "Replaced the socket plate"}, t3)
-print(f"   HTTP {code}: state={fixed['state']}, lastCheckedAt={fixed['lastCheckedAt']}")
+    duplicate_path = f"/sockets/{duplicate_id}/report"
+    duplicate = concurrent(
+        lambda token: call("POST", duplicate_path, fault, token, expected=(200, 429)),
+        (student_a, student_a),
+    )
+    assert sum(item.get("code") == "TOO_SOON" for item in duplicate) == 1, duplicate
+    assert sum(item.get("flipped") is False for item in duplicate) == 1, duplicate
 
-print("10. 回到房间页确认学生能看到")
-code, room = call("GET", f"/rooms/{room_id}", token=t1)
-s = room["seats"][0]["sockets"][0]
-print(f"   state={s['state']}, stale={s['stale']}, myReportsToday={s['myReportsToday']}")
-print("\n全部步骤跑完")
+    queue = call("GET", "/maintenance/queue", token=staff)
+    assert next(row for row in queue if row["socketId"] == socket_id)["reporters"] == 2, queue
+    assert call("POST", repair_path, {"note": "x" * 201}, staff, expected=400)["code"] == "BAD_NOTE"
+    repaired, retry = concurrent(
+        lambda token: call("POST", repair_path, {"note": "Replaced the socket plate"}, token),
+        (staff, staff),
+    )
+    assert repaired["state"] == "REPAIRED", repaired
+    assert repaired["lastCheckedAt"] == retry["lastCheckedAt"], (repaired, retry)
+    assert repaired["lastReportAt"], repaired
 
-print("9. 维护端关闭维修，结算窗口内的上报")
-code, _ = call("POST", f"/sockets/{first_socket['id']}/repair", {"note": "e2e"}, t3)
-print(f"   HTTP {code}")
-before = None
-code, me1 = call("GET", "/auth/me", token=t1)
-code, me2 = call("GET", "/auth/me", token=t2)
-print(f"   A confirmed={me1['confirmed']} refuted={me1['refuted']} score={me1['score']:.3f}")
-print(f"   B confirmed={me2['confirmed']} refuted={me2['refuted']} score={me2['score']:.3f}")
-assert me1["confirmed"] >= 1 and me2["confirmed"] >= 1, "settlement did not credit both reporters"
-print("   OK  结算生效：两个上报者各被证实一次")
+    queue = call("GET", "/maintenance/queue", token=staff)
+    assert all(row["socketId"] != socket_id for row in queue), queue
+    room = call("GET", room_path, token=student_a)
+    read_back = next(socket for seat in room["seats"] for socket in seat["sockets"] if socket["id"] == socket_id)
+    assert read_back["state"] == "REPAIRED" and read_back["myReportsToday"] == 1, read_back
+    for token in students:
+        account = call("GET", "/auth/me", token=token)
+        assert account["confirmed"] == before[token]["confirmed"] + 1, account
+        assert account["refuted"] == before[token]["refuted"], account
+        assert account["weight"] > before[token]["weight"], account
+
+    print("Catalog, role checks, concurrent reports, rate limit, repair retry and reputation: passed")
+
+
+if __name__ == "__main__":
+    main()
